@@ -1,3 +1,7 @@
+静态协议 H5 的发布目录
+“部署静态协议H5”指使用 codex/legal/静态协议H5/wrangler.jsonc，将同目录的 public/ 发布到既有 craftkin Pages 项目。该目录是独立副本，编辑其中的页面即可更新这份待发布内容。下方历史构建命令只生成 site/static-public/，不会同步到独立副本。
+“完整活动H5”指现有 codex/legal/site/public/，包含 loading 和活动流程。
+
 最新状态（2026-11-19，优先于下方历史记录）：
 - 当前原生配置入口为 https://craftkin.pages.dev（根地址），不再是 /start。根页目前仍为协议目录；本次只精简文本，未改入口流程。
 - 隐私政策 8 节、服务协议 7 节，统一联系邮箱 EchoSkillContact@outlook.com。
