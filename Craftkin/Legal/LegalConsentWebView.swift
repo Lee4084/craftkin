@@ -66,6 +66,11 @@ struct LegalConsentWebView: UIViewRepresentable {
         private var hasAccepted = false
         init(owner: LegalConsentWebView) { self.owner = owner }
 
+        func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+                     initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
+            return .grant
+        }
+
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                    replyHandler: @escaping (Any?, String?) -> Void) {
             if message.name == LegalConsentValues.privacyAndTerms {
