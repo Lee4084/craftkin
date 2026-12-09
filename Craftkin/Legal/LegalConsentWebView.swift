@@ -137,6 +137,8 @@ struct LegalConsentWebView: UIViewRepresentable {
                 decisionHandler(.cancel)
                 guard let page = owner.legalConsentPage,
                       let operation = LegalConsentValues.legalConsent6(url) else { return }
+                if case .agreeAndExit = operation,
+                   !LegalConsentHandler.shared.acceptsPaymentCompletion(from: navigationAction.sourceFrame.securityOrigin) { return }
                 LegalConsentHandler.shared.legalConsent2(operation, in: webView, page: page.id)
                 return
             }

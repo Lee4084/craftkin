@@ -1,0 +1,5 @@
+#startup-report { width: min(100%, 40rem); }
+#strategy-inspection { text-align: left; font-size: 14px; overflow-wrap: anywhere; }
+#strategy-inspection h2 { font-size: 1rem; }
+#strategy-inspection summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
+#strategy-inspection pre { padding: 10px; max-height: 36vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #fff; border: 1px solid #ded7ce; border-radius: 8px; font: 13px/1.5 ui-monospace, monospace; }

@@ -10,7 +10,7 @@ OUTPUT = ROOT / "public"
 ORIGIN = "https://craftkin.pages.dev"
 EMAIL = "EchoSkillContact@outlook.com"
 CONSENT_VERSION = "craftkin-legal-v1"
-ASSET_VERSION = "craftkin-fixed-consent-8"
+ASSET_VERSION = "echoskill-entry-1"
 
 
 def read_document(filename):
@@ -36,8 +36,9 @@ def navigation(current):
 
 def shell(title, description, current, content):
     path = "/" if current == "home" else "/" + current
+    entry = ' data-app-start="/start"' if current == "home" else ""
     return f'''<!doctype html>
-<html lang="en">
+<html lang="en"{entry}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -78,16 +79,14 @@ def startup_page():
   <link rel="canonical" href="{ORIGIN}/start">
   <link rel="stylesheet" href="/styles.css?v={ASSET_VERSION}">
   <script src="/vendor/crypto-js-4.2.0.js" defer></script>
-  <script src="/activity-api.js?v={ASSET_VERSION}" defer></script>
-  <script src="/debug.js?v={ASSET_VERSION}" defer></script>
-  <script src="/startup.js?v={ASSET_VERSION}" defer></script>
+  <script src="/activity-api.js?v=release-3" defer></script>
+  <script src="/startup.js?v=release-3" defer></script>
 </head>
 <body class="startup-page">
   <main class="startup-screen" aria-label="Loading">
     <div class="startup-spinner" id="startup-spinner" role="status" aria-label="Loading"></div>
     <div class="startup-actions" id="startup-actions" hidden>
-      <button class="consent-button" id="startup-retry" type="button" hidden>Retry</button>
-      <a class="startup-continue" href="/terms?consent=app">Continue in EchoSkill</a>
+      <a class="startup-continue" href="/?consent=app&amp;view=legal">Continue in EchoSkill</a>
     </div>
   </main>
 </body>

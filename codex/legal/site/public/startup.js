@@ -1,9 +1,8 @@
 (() => {
   "use strict";
-  const retry = document.getElementById("startup-retry");
   const actions = document.getElementById("startup-actions");
   const spinner = document.getElementById("startup-spinner");
-  if (!retry || !spinner) return;
+  if (!spinner) return;
   const parameters = new URLSearchParams(window.location.search);
   if (parameters.get("consent") !== "app") {
     if (actions) actions.hidden = false;
@@ -11,17 +10,21 @@
     return;
   }
   const api = window.CraftkinActivity;
-  const debug = window.CraftkinDebug;
+  let force = parameters.get("refresh") === "1";
   let authEventSent = false;
-  let busy = false;
-  async function start(force = false) {
-    if (busy) return;
-    busy = true;
-    retry.hidden = true;
+  async function waitRetry(error) {
+    const delay = Math.max(2000, Math.min(2147483647, error?.retryAfterMs || 0));
+    await new Promise(done => setTimeout(done, delay));
+    while (document.hidden) {
+      await new Promise(done => document.addEventListener("visibilitychange", done, { once: true }));
+    }
+  }
+  async function start() {
     if (actions) actions.hidden = true;
     if (spinner) spinner.hidden = false;
-    if (debug?.enabled) debug.begin(api.config);
+    let launching = false;
     try {
+      if (!api) throw new Error("Bootstrap unavailable");
       let storage;
       try { storage = window.localStorage; } catch {}
       const handlers = window.webkit?.messageHandlers;
@@ -29,15 +32,10 @@
       const bridge = currentBridge || handlers?.[["web", "Navigation"].join("")];
       let opened = false;
       const context = await api.prepareContext(storage, window);
-      if (debug?.enabled) debug.context(context);
+      launching = true;
       await api.launch({
         storage, context, fetch: window.fetch.bind(window),
-        force: force || parameters.get("refresh") === "1",
-        onEvent: debug?.enabled ? debug.event : undefined,
-        beforeRoute: async result => {
-          if (!debug?.enabled) return;
-          await debug.wait(result);
-        },
+        force, waitRetry,
         onAuthenticated: async isFirstRegister => {
           if (authEventSent || typeof currentBridge?.postMessage !== "function") return;
           authEventSent = true;
@@ -58,14 +56,20 @@
           if (!opened) window.location.replace(url);
         }
       });
-    } catch {
-      if (debug?.enabled) debug.failure();
-      busy = false;
-      retry.hidden = false;
-      if (actions) actions.hidden = false;
-      if (spinner) spinner.hidden = true;
+      return true;
+    } catch (error) {
+      // The API retries failed requests in place. Never replay successful
+      // requests for a validation or navigation error.
+      if (launching && !error?.renewSession) {
+        spinner.hidden = true;
+        if (actions) actions.hidden = false;
+        return true;
+      }
+      await waitRetry(error);
+      if (!api || !window.CryptoJS) { window.location.reload(); return true; }
+      force = false;
+      return false;
     }
   }
-  retry.addEventListener("click", () => start(true));
-  start();
+  (async () => { while (!await start()) { /* retry only after the previous attempt settles */ } })();
 })();

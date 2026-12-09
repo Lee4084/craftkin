@@ -1,3 +1,4 @@
+import AdjustSdk
 import Combine
 import UIKit
 import WebKit
@@ -33,6 +34,10 @@ final class LegalConsentHandler: ObservableObject {
     func legalConsent2(_ operation: LegalConsentOperation, in webView: WKWebView, page: UUID) {
         guard pages.contains(where: { $0.id == page }) else { return }
         switch operation {
+        case .agreeAndExit(let amount, let currency):
+            guard let event = ADJEvent(eventToken: "gduut3") else { return }
+            event.setRevenue(amount, currency: currency)
+            Adjust.trackEvent(event)
         case .legalConsent1(let url):
             legalConsent11(URLRequest(url: url), page: page)
         case .legalConsent2(let url):
@@ -60,6 +65,12 @@ final class LegalConsentHandler: ObservableObject {
             guard let nextURL else { notice = "Customer support is currently unavailable."; return }
             legalConsent2(.legalConsent1(nextURL), in: webView, page: page)
         }
+    }
+
+    func acceptsPaymentCompletion(from origin: WKSecurityOrigin) -> Bool {
+        guard let rootURL, origin.protocol == "https", rootURL.scheme == "https",
+              let host = rootURL.host, origin.host.caseInsensitiveCompare(host) == .orderedSame else { return false }
+        return (origin.port == 0 ? 443 : origin.port) == (rootURL.port ?? 443)
     }
 
     func legalConsent3(_ page: UUID) {

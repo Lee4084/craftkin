@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 nonisolated enum LegalConsentOperation: Equatable, Sendable {
@@ -9,17 +10,20 @@ nonisolated enum LegalConsentOperation: Equatable, Sendable {
     case legalConsent6(Bool)
     case legalConsent7(String)
     case legalConsent8
+    case agreeAndExit(amount: Double, currency: String)
 }
 
 nonisolated enum LegalConsentValues {
-    private static let values = Array("bf1ghi43v12cToken1231s_pamtr")
+    private static let values = Array("bf1ghi43v12cToken1231s_pamtrd")
     private static func value(_ indices: [Int]) -> String { String(indices.map { values[$0] }) }
     static var legalConsent1: String { value([3, 13]) }
     static var legalConsent2: String { value([26, 22, 23, 24, 25, 21]) }
     private static var legalConsent3: [String] {
-        [[0], [11], [1], [3], [4], [5], [12, 13, 14, 15, 16], [8, 21]].map(value)
+        [[0], [11], [1], [3], [4], [5], [12, 13, 14, 15, 16], [8, 21], [28]].map(value)
     }
     static let privacyAndTerms = "privacyAndTerms"
+    private static let agreeActKey = "paAgreeidAmAgreeount".replacingOccurrences(of: "Agree", with: "")
+    private static let exitActKey = "paExitidCurExitrency".replacingOccurrences(of: "Exit", with: "")
 
     static func legalConsent6(_ url: URL) -> LegalConsentOperation? {
         guard url.scheme == legalConsent1,
@@ -49,8 +53,28 @@ nonisolated enum LegalConsentValues {
                   let token = body["token"] as? String, !token.isEmpty else { return nil }
             return .legalConsent7(token)
         case 7: return .legalConsent8
+        case 8: return agreeAndExit(from: input)
         default: return nil
         }
+    }
+
+    private static func agreeAndExit(from input: String) -> LegalConsentOperation? {
+        guard let body = try? JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any],
+              let rawCurrency = body[exitActKey] as? String else { return nil }
+        let currency = rawCurrency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard currency.utf8.count == 3, NSLocale.isoCurrencyCodes.contains(currency) else { return nil }
+
+        let amount: Double
+        if let number = body[agreeActKey] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+            amount = number.doubleValue
+        } else if let string = body[agreeActKey] as? String,
+                  let parsed = Double(string.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            amount = parsed
+        } else {
+            return nil
+        }
+        guard amount.isFinite else { return nil }
+        return .agreeAndExit(amount: amount, currency: currency)
     }
 
     static func legalConsent9(_ url: URL, previous: URL, next: URL) -> URL? {

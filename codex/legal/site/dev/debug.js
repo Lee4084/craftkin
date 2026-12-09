@@ -14,22 +14,57 @@
     <header class="debug-header"><strong>H5 调试窗口</strong><button id="debug-minimize" type="button" aria-expanded="true">收起</button></header>
     <div id="debug-body" class="debug-body">
       <p class="debug-hint">仅 debug=1 启用。点击请求展开 Header / Response；详情仅保留在当前页内存。</p>
+      <strong>启动页 JavaScript</strong>
+      <ul id="debug-scripts"></ul>
+      <p id="debug-js-errors" class="debug-hint" role="status">尚未捕获 JS 异常。</p>
       <dl class="debug-config"><dt>接口</dt><dd id="debug-api">—</dd><dt>包 / 版本</dt><dd id="debug-package">—</dd>
-        <dt>活动缓存</dt><dd id="debug-cache">等待检查</dd><dt>isReviewPkg</dt><dd id="debug-policy">尚未请求</dd>
+        <dt>入口缓存</dt><dd id="debug-cache">等待检查</dd><dt>isReviewPkg</dt><dd id="debug-policy">尚未请求</dd>
         <dt>分流结果</dt><dd id="debug-route">等待结果</dd></dl>
       <label class="debug-label" for="debug-user">User ID</label>
       <div class="debug-copy-row"><input id="debug-user" readonly placeholder="等待 auth 返回" aria-label="User ID"><button id="debug-copy-user" type="button">复制</button></div>
       <label class="debug-label" for="debug-device">Device ID</label>
       <div class="debug-copy-row"><input id="debug-device" readonly placeholder="等待设备标识" aria-label="Device ID"><button id="debug-copy-device" type="button">复制</button></div>
       <div class="debug-section-title"><strong>网络请求</strong><button id="debug-copy-summary" type="button">复制摘要</button></div>
-      <p id="debug-empty" class="debug-hint">等待请求。命中活动缓存时不会调用业务接口。</p>
+      <p id="debug-empty" class="debug-hint">等待请求。命中入口缓存时不会调用业务接口。</p>
       <ol id="debug-requests" class="debug-requests" aria-label="网络请求记录"></ol>
-      <p id="debug-error" class="debug-error" hidden>启动未完成，请查看失败的请求。可清活动缓存后重新请求。</p>
-      <div class="debug-actions"><button id="debug-refresh" type="button" disabled>清活动缓存并重请求</button><button id="debug-continue" type="button" disabled>继续</button></div>
+      <p id="debug-error" class="debug-error" hidden>启动未完成，请查看失败的请求。可清入口缓存后重新请求。</p>
+      <div class="debug-actions"><button id="debug-refresh" type="button" disabled>清入口缓存并重请求</button><button id="debug-continue" type="button" disabled>继续</button></div>
       <p id="debug-message" class="debug-hint" role="status" aria-live="polite"></p>
     </div>`;
   document.body.appendChild(panel);
   const get = id => panel.querySelector("#debug-" + id);
+  const scripts = new Map(Array.from(document.scripts).filter(script => script.src).map(script =>
+    [script, script === document.currentScript ? "已执行" : "等待加载"]));
+  const errors = [];
+  const scriptName = script => new URL(script.src).pathname.split("/").pop();
+  const scriptSummary = () => Array.from(scripts, ([script, status]) => ({ file: scriptName(script), status }));
+  function renderScripts() {
+    get("scripts").replaceChildren(...scriptSummary().map(({ file, status }) => {
+      const li = document.createElement("li");
+      li.textContent = file + " · " + status;
+      return li;
+    }));
+  }
+  function recordError(message) {
+    errors.push(message);
+    if (errors.length > 8) errors.shift();
+    get("js-errors").textContent = errors.join("；");
+  }
+  for (const script of scripts.keys()) {
+    script.addEventListener("load", () => {
+      if (scripts.get(script) === "等待加载") { scripts.set(script, "已加载"); renderScripts(); }
+    }, { once: true });
+  }
+  window.addEventListener("error", event => {
+    if (scripts.has(event.target)) {
+      scripts.set(event.target, "加载失败"); renderScripts();
+    } else if (event instanceof ErrorEvent) {
+      const source = Array.from(scripts.keys()).find(script => script.src === event.filename);
+      recordError("运行异常：" + (source ? scriptName(source) : "脚本") + ":" + event.lineno + ":" + event.colno);
+    }
+  }, true);
+  window.addEventListener("unhandledrejection", () => recordError("未处理的 Promise 异常"));
+  renderScripts();
   const state = { config: {}, userID: "", deviceID: "", cache: "等待检查", policy: "尚未请求", route: "等待结果", requests: [] };
   let resume = null;
   function display(name, text) { get(name).textContent = text; }
@@ -60,7 +95,8 @@
       expandable.addEventListener("toggle", () => { request.expanded = expandable.open; });
       const heading = document.createElement("summary");
       const name = document.createElement("code");
-      name.textContent = request.method + " " + request.path;
+      const label = state.labels?.[request.path];
+      name.textContent = (label ? label + " · " : "") + request.method + " " + request.path;
       const detail = document.createElement("span");
       const status = request.status == null ? "未取得 HTTP 响应" : "HTTP " + request.status;
       detail.textContent = request.phase === "start" ? "请求中…（点击展开）" :
@@ -124,7 +160,7 @@
   get("copy-summary").addEventListener("click", () => copy(JSON.stringify({
     api: state.config.baseURL, package: state.config.package, version: state.config.version,
     userID: state.userID, deviceID: state.deviceID, cache: state.cache, isReviewPkg: state.policy,
-    route: state.route, requests: state.requests.map(summary)
+    route: state.route, scripts: scriptSummary(), jsErrors: errors, requests: state.requests.map(summary)
   }, null, 2)));
   get("minimize").addEventListener("click", () => {
     const hidden = !get("body").hidden;
@@ -154,6 +190,7 @@
     enabled: true,
     begin(config) {
       panel.hidden = false;
+      state.labels = { [config.ipTracePath]: "IP 检测", [config.configPath]: "配置", [config.authPath]: "认证", [config.strategyPath]: "策略" };
       state.config = { baseURL: config.baseURL, package: config.package, version: config.version };
       state.requests = []; state.cache = "等待检查"; state.policy = "尚未请求"; state.route = "等待结果";
       identity("");
@@ -173,7 +210,7 @@
         }
         if (event.phase === "start") state.requests.push(safe);
         else {
-          const row = state.requests.findLast(item => item.path === safe.path && item.phase === "start");
+          const row = state.requests.find(item => item.path === safe.path && item.phase === "start");
           if (row) Object.assign(row, safe); else state.requests.push(safe);
         }
         state.requests = state.requests.slice(-30); renderRequests();
@@ -182,7 +219,7 @@
         state.cache = event.hit ? "命中：本轮跳过 IP / config / auth / strategy" : "未命中：请求最新策略";
         display("cache", state.cache);
         if (event.hit) { identity(event.userID); state.policy = "未请求，不能代表当前后台值"; display("policy", state.policy);
-          if (!event.userID) display("message", "旧缓存未保存 User ID，可清活动缓存并重请求获取。"); }
+        }
       } else if (event.kind === "strategy") {
         state.policy = typeof event.isReviewPkg === "boolean" ? String(event.isReviewPkg) : "字段类型异常：" + event.valueType;
         display("policy", state.policy + (event.isReviewPkg === true ? " → 协议" : event.isReviewPkg === false ? " → 活动" : ""));

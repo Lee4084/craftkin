@@ -1,15 +1,15 @@
-/* H5-owned activity bootstrap. The sample configuration below is TEST only. */
+/* H5-owned activity bootstrap. EchoSkill production configuration. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./vendor/crypto-js-4.2.0.js"));
   else root.CraftkinActivity = factory(root.CryptoJS);
 })(typeof globalThis !== "undefined" ? globalThis : this, function (CryptoJS) {
   "use strict";
   const config = Object.freeze({
-    environment: "craftkin-test-v1", baseURL: "https://test-app.dirtan.work", package: "com.huankecontact.test",
-    configPath: "/config/getAppConfigPostV2", authPath: "/security/oauth", strategyPath: "/config/getStrategyPostV2",
+    environment: "echoskill-production-v2", baseURL: "https://hyposulphite.lixrot.xyz", package: "com.echoskill.app",
+    configPath: "/api_mobi/v0/stock_average_list/upsert", authPath: "/api_mobi/v1/disk_top_string/delete", strategyPath: "/api_mobi/res/model_string/add",
     ipTracePath: "/cdn-cgi/trace",
-    messagingURL: "wss://test-im.dirtan.work", eventsURL: "https://test-log.dirtan.work",
-    fields: ["R3f6s4k", "7aP9g2d", "m5T1z8b"], activityPath: "xttest", version: "1.0.2", appName: "EchoSkill"
+    messagingURL: "wss://monologuize.lixrot.xyz", eventsURL: "https://herpesvirus.lixrot.xyz",
+    fields: ["B5tQ8mN4v", "2Fd6wX7cJ", "k3Vp9S5gM"], activityPath: "", version: "1.0.2", appName: "EchoSkill"
   });
   const entryKey = "abcd1efgh2ijkl3mnop4qrst5uvwx6yz";
   const cacheKey = "craftkin.activity.entry.v2";
@@ -19,6 +19,11 @@
     ? config.activityPath : "";
   let currentEntry = null;
   const fail = () => { throw new Error("Invalid activity response"); };
+  function invalidEntry(diagnostic) {
+    const error = new Error("Invalid activity entry");
+    error.diagnostic = diagnostic;
+    throw error;
+  }
   function emit(observer, event) { try { if (typeof observer === "function") observer(event); } catch {} }
   function readableHeaders(response) {
     const result = {};
@@ -117,7 +122,8 @@
   function pathFromSettings(settings, override = testPath) {
     const server = settings.items?.find(item => item?.name === "app_ext_data")?.data?.config_h5app_urlpath;
     const path = override || server;
-    if (typeof path !== "string" || !/^[A-Za-z0-9_-]+$/.test(path)) fail();
+    if (typeof path !== "string" || !path) invalidEntry("活动路径缺失：config_h5app_urlpath");
+    if (!/^[A-Za-z0-9_-]+$/.test(path)) invalidEntry("活动路径格式无效：config_h5app_urlpath");
     return path;
   }
   function entryCipher(url) {
@@ -151,14 +157,14 @@
     }
     fail();
   }
-  async function fetchClientIP(request, observer) {
+  async function fetchClientIP(request, observer, observe) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     const started = Date.now();
     let status = null;
     const inspect = typeof observer === "function";
     const detail = inspect ? { url: config.ipTracePath, requestHeaders: {}, requestBody: null } : {};
-    emit(observer, { kind: "request", phase: "start", path: config.ipTracePath, method: "GET", ...detail });
+    observe({ kind: "request", phase: "start", path: config.ipTracePath, method: "GET", ...detail });
     try {
       // Cloudflare serves this same-origin endpoint directly. Never use a cached or caller-supplied IP.
       const response = await request(config.ipTracePath, {
@@ -171,18 +177,32 @@
       if (inspect) Object.assign(detail, responseDetails(raw));
       if (!response.ok) throw new Error("Client address unavailable");
       const value = parseClientIP(raw);
-      emit(observer, { kind: "request", phase: "done", path: config.ipTracePath, method: "GET", status,
+      observe({ kind: "request", phase: "done", path: config.ipTracePath, method: "GET", status,
         duration: Date.now() - started, outcome: "ok", ...detail });
       return value;
     } catch (error) {
-      emit(observer, { kind: "request", phase: "done", path: config.ipTracePath, method: "GET", status,
+      observe({ kind: "request", phase: "done", path: config.ipTracePath, method: "GET", status,
         duration: Date.now() - started, outcome: "failed", ...detail,
         ...(inspect ? { error: error.name + ": " + error.message } : {}) });
       throw error;
     } finally { clearTimeout(timer); }
   }
-  async function resolve({ fetch: request = globalThis.fetch, context, onEvent, onAuthenticated }) {
-    const clientIP = await fetchClientIP(request, onEvent);
+  async function resolve({ fetch: request = globalThis.fetch, context, onEvent, onStatus, onInspection, onAuthenticated, waitRetry }) {
+    const observe = event => {
+      if (event.kind === "request") emit(onStatus, { path: event.path, phase: event.phase,
+        status: event.status, code: event.code, outcome: event.outcome });
+      emit(onEvent, event);
+    };
+    async function retryStep(run) {
+      for (;;) {
+        try { return await run(); }
+        catch (error) {
+          if (!waitRetry || error.renewSession || error.diagnostic) throw error;
+          await waitRetry(error);
+        }
+      }
+    }
+    const clientIP = await retryStep(() => fetchClientIP(request, onEvent, observe));
     async function post(path, params, h, key) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 20000);
@@ -193,7 +213,7 @@
       const requestBody = { ...params, http_headers: h };
       const detail = inspect ? { url: config.baseURL + path, requestHeaders: { ...requestHeaders },
         requestBody: JSON.parse(JSON.stringify(requestBody)) } : {};
-      emit(onEvent, { kind: "request", phase: "start", path, method: "POST", ...detail });
+      observe({ kind: "request", phase: "start", path, method: "POST", ...detail });
       try {
         const response = await request(config.baseURL + path, {
           method: "POST", credentials: "omit", cache: "no-store", redirect: "error", signal: controller.signal,
@@ -201,6 +221,14 @@
           body: encrypt(requestBody, key)
         });
         status = response.status;
+        if (status === 429 || status === 503) {
+          const value = response.headers?.get("Retry-After");
+          if (value) {
+            const error = new Error("Activity service busy");
+            error.retryAfterMs = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+            throw error;
+          }
+        }
         if (inspect) detail.responseHeaders = readableHeaders(response);
         if (!response.ok && !inspect) throw new Error("Activity service unavailable");
         const raw = await response.text();
@@ -208,63 +236,75 @@
         if (inspect) Object.assign(detail, responseDetails(raw, key));
         if (!response.ok) throw new Error("Activity service unavailable");
         const envelope = decode(raw, key);
+        if (path === config.strategyPath) emit(onInspection, { kind: "strategy", envelope, requestUserID: h.user_id });
         code = typeof envelope.code === "number" ? envelope.code : null;
         if (envelope.code !== 0) fail();
-        const data = object(envelope.data);
-        emit(onEvent, { kind: "request", phase: "done", path, method: "POST", status, code,
+        const data = envelope.data;
+        if (!data || typeof data !== "object" || Array.isArray(data)) invalidEntry("响应成功，但 response.data 不是对象");
+        observe({ kind: "request", phase: "done", path, method: "POST", status, code,
           duration: Date.now() - started, outcome: "ok", ...detail });
         return data;
       } catch (error) {
-        emit(onEvent, { kind: "request", phase: "done", path, method: "POST", status, code,
+        observe({ kind: "request", phase: "done", path, method: "POST", status, code,
           duration: Date.now() - started, outcome: "failed", ...detail,
           ...(inspect ? { error: error.name + ": " + error.message } : {}) });
+        if (path === config.strategyPath && status === 401) error.renewSession = true;
         throw error;
       } finally { clearTimeout(timer); }
     }
-    const first = await post(config.configPath, { ver: 0 }, headers(context), new URL(config.baseURL).hostname);
+    const first = await retryStep(() => post(config.configPath, { ver: 0 }, headers(context), new URL(config.baseURL).hostname));
     const [k2, k3, k4] = config.fields.map(field => text(first[field]));
     const decodedText = value => base64(value).toString(CryptoJS.enc.Utf8);
     const key = text(decodedText(k2) + decodedText(k3));
     const settings = decode(decodedText(k4), key);
+    if (onInspection) emit(onInspection, { kind: "settings", items: settings.items });
     if (!Array.isArray(settings.items)) fail();
     const area = settings.items.find(item => item?.name === "rc_area_code")?.data;
     const common = { area: typeof area === "string" ? area : "" };
-    const auth = await post(config.authPath, { token: context.installationID, oauthType: 4 }, headers(context, common), key);
+    const auth = await retryStep(() => post(config.authPath, { token: context.installationID, oauthType: 4 }, headers(context, common), key));
     const token = text(auth.token);
     const id = object(auth.userInfo).userId;
     if (!(typeof id === "string" && id.length) && !(typeof id === "number" && Number.isFinite(id))) fail();
     if (typeof auth.isFirstRegister === "boolean") emit(onAuthenticated, auth.isFirstRegister);
     emit(onEvent, { kind: "identity", userID: String(id) });
-    const policy = await post(config.strategyPath, {}, headers(context, { ...common, token, userID: String(id) }), key);
-    // Legacy field retained as the server's activity business switch, with no reviewer identification.
-    emit(onEvent, { kind: "strategy", isReviewPkg: typeof policy.isReviewPkg === "boolean" ? policy.isReviewPkg : null,
-      valueType: typeof policy.isReviewPkg });
-    if (typeof policy.isReviewPkg !== "boolean") fail();
-    if (policy.isReviewPkg) return { route: "legal", userID: String(id) };
+    const policy = await retryStep(() => post(config.strategyPath, {}, headers(context, { ...common, token, userID: String(id) }), key));
+    const { isReviewPkg } = policy;
+    emit(onEvent, { kind: "strategy", isReviewPkg, valueType: typeof isReviewPkg });
+    if (typeof isReviewPkg !== "boolean") invalidEntry("策略字段 response.data.isReviewPkg 缺失或不是布尔值");
+    if (isReviewPkg) return { route: "legal", userID: String(id) };
     const path = pathFromSettings(settings);
-    const domains = object(policy.data).dr;
-    if (!Array.isArray(domains) || !validURL(domains[0])) fail();
+    const domains = policy.data?.dr;
+    if (!Array.isArray(domains) || !domains.length) invalidEntry("未配置有效的活动域名列表：response.data.data.dr");
     const host = validURL(domains[0]);
-    if (host.search || host.hash || host.origin === legalOrigin) fail();
+    if (!host || host.search || host.hash || host.origin === legalOrigin) invalidEntry("活动页地址无效：data.dr[0]");
     const trailing = value => value ? value.replace(/\/+$/, "") + "/" : "";
-    const optionalDomain = (value, protocols) => { if (!value) return ""; if (!validURL(value, protocols)) fail(); return trailing(value); };
+    const optionalDomain = (value, protocols, label) => {
+      if (!value) return "";
+      if (!validURL(value, protocols)) invalidEntry(label);
+      return trailing(value);
+    };
     const payload = {
       a: context.installationID, b: token, c: config.package, d: trailing(config.baseURL),
-      e: optionalDomain(domains[1] || config.messagingURL, ["https:", "wss:"]), f: optionalDomain(domains[2] || config.eventsURL),
+      e: optionalDomain(domains[1] || config.messagingURL, ["https:", "wss:"], "消息服务地址无效：data.dr[1]"),
+      f: optionalDomain(domains[2] || config.eventsURL, ["https:"], "事件服务地址无效：data.dr[2]"),
       g: legalOrigin + "/terms", h: legalOrigin + "/privacy", i: config.version, j: config.appName,
       k: config.fields[0], l: config.fields[1], m: config.fields[2]
     };
     // The reference H5 expects raw Base64 after '?', including '+' and '='.
-    const url = trailing(host.href) + "h5_web/" + path + "/?" + encrypt(payload, entryKey) + "&cv=2#/";
+    let query;
+    try { query = encrypt(payload, entryKey); }
+    catch { invalidEntry("生成活动入口参数失败"); }
+    const url = trailing(host.href) + "h5_web/" + path + "/?" + query + "&cv=2#/";
     const serviceID = policy.userServiceAccountId;
     const supportURL = (typeof serviceID === "string" && serviceID.length || typeof serviceID === "number" && Number.isFinite(serviceID))
       ? url.slice(0, url.indexOf("#")) + "#/pages/chat/chat?userId=" + encodeURIComponent(String(serviceID)) : "";
     return { route: "activity", url, supportURL, userID: String(id) };
   }
-  function cachedEntry(storage) {
+  function cachedRoute(storage) {
     try {
       const entry = JSON.parse(read(storage, cacheKey) || "null");
       if (entry?.environment === config.environment) {
+        if (entry.route === "legal") return { route: "legal" };
         const url = normalizeEntry(entry.url);
         if (url.hash !== "#/") fail();
         const previousSearch = url.search;
@@ -285,13 +325,17 @@
         if (entry.url !== result.url || (entry.supportURL || "") !== supportURL) {
           write(storage, cacheKey, JSON.stringify({ environment: config.environment, ...result }));
         }
-        return result;
+        return { route: "activity", ...result };
       }
     } catch {}
     forget(storage);
     return null;
   }
-  function cached(storage) { return cachedEntry(storage)?.url || null; }
+  function cached(storage) { return cachedRoute(storage)?.url || null; }
+  function rememberLegal(storage) {
+    currentEntry = null;
+    write(storage, cacheKey, JSON.stringify({ environment: config.environment, route: "legal" }));
+  }
   function remember(storage, url, supportURL = "", userID = "") {
     currentEntry = { url, supportURL, userID };
     write(storage, cacheKey, JSON.stringify({ environment: config.environment, ...currentEntry }));
@@ -299,8 +343,8 @@
   function privacyAndTerms(value, storage) {
     if (arguments.length < 2) { try { storage = globalThis.localStorage; } catch {} }
     if (typeof value !== "string" || !value.length || value.length > 8192 || /[\u0000-\u001f\u007f]/.test(value)) fail();
-    const entry = currentEntry || cachedEntry(storage);
-    if (!entry) fail();
+    const entry = currentEntry || cachedRoute(storage);
+    if (!entry?.url) fail();
     const url = normalizeEntry(entry.url);
     const payload = decode(entryCipher(url), entryKey);
     payload.b = value;
@@ -316,17 +360,16 @@
     return { ...currentEntry };
   }
   async function launch({ storage, context, fetch, force = false, authorize = async () => {}, navigate,
-                          onEvent, onAuthenticated, beforeRoute = async () => {} }) {
+                          onEvent, onStatus, onInspection, onAuthenticated, waitRetry, beforeRoute = async () => {} }) {
     if (force) { forget(storage); currentEntry = null; }
-    const previous = cachedEntry(storage);
+    const previous = cachedRoute(storage);
     emit(onEvent, { kind: "cache", hit: !!previous, userID: previous?.userID || "" });
-    const result = previous ? { route: "activity", ...previous } : await resolve({ fetch, context, onEvent, onAuthenticated });
+    const result = previous || await resolve({ fetch, context, onEvent, onStatus, onInspection, onAuthenticated, waitRetry });
     emit(onEvent, { kind: "route", route: result.route, source: previous ? "cache" : "network" });
     await beforeRoute(result);
     if (result.route === "legal") {
-      forget(storage);
-      currentEntry = null;
-      await navigate("/terms?consent=app");
+      rememberLegal(storage);
+      await navigate("/?consent=app&view=legal");
     } else {
       // Commit before native presents the activity and hides this WebView.
       remember(storage, result.url, result.supportURL, result.userID);
@@ -342,5 +385,5 @@
     return result.route;
   }
   return Object.freeze({ config, entryKey, cacheKey, encrypt, decrypt, decode, validURL, headers,
-    browserContext, prepareContext, pathFromSettings, resolve, cached, remember, forget, launch, privacyAndTerms });
+    browserContext, prepareContext, pathFromSettings, resolve, cached, remember, rememberLegal, forget, launch, privacyAndTerms });
 });
