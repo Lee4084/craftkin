@@ -3,7 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>NSPrivacyTracking</key>
-    <false/>
+    <true/>
+    <key>NSPrivacyTrackingDomains</key>
+    <array>
+        <string>consent.adjust.com</string>
+    </array>
     <key>NSPrivacyCollectedDataTypes</key>
     <array/>
     <key>NSPrivacyAccessedAPITypes</key>

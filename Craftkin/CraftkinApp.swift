@@ -1,3 +1,5 @@
+import AdjustSdk
+import AppTrackingTransparency
 import UIKit
 import SwiftUI
 
@@ -5,9 +7,12 @@ import SwiftUI
 @MainActor
 final class CraftkinApp: UIResponder, UIApplicationDelegate {
     private var requestedInitialScene = false
+    private var trackingPromptDelayElapsed = false
+    private var trackingRequestInFlight = false
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        initializeAdjust()
         NotificationCenter.default.addObserver(self, selector: #selector(sceneConnected(_:)),
                                                name: UIScene.willConnectNotification, object: nil)
 
@@ -18,6 +23,35 @@ final class CraftkinApp: UIResponder, UIApplicationDelegate {
             }
         }
         return true
+    }
+
+    private func initializeAdjust() {
+        #if DEBUG
+        let environment = ADJEnvironmentSandbox
+        #else
+        let environment = ADJEnvironmentProduction
+        #endif
+        guard let token = Bundle.main.object(forInfoDictionaryKey: "AdjustAppToken") as? String,
+              let config = ADJConfig(appToken: token, environment: environment) else {
+            assertionFailure("Missing or invalid Adjust configuration")
+            return
+        }
+        config.attConsentWaitingInterval = 30
+        Adjust.initSdk(config)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.trackingPromptDelayElapsed = true
+            self?.requestTrackingIfReady()
+        }
+    }
+
+    func requestTrackingIfReady() {
+        guard trackingPromptDelayElapsed, !trackingRequestInFlight,
+              UIApplication.shared.applicationState == .active,
+              ATTrackingManager.trackingAuthorizationStatus == .notDetermined else { return }
+        trackingRequestInFlight = true
+        Adjust.requestAppTrackingAuthorization { [weak self] _ in
+            DispatchQueue.main.async { self?.trackingRequestInFlight = false }
+        }
     }
 
     @objc private func sceneConnected(_ notification: Notification) {
@@ -85,5 +119,8 @@ final class CraftkinSceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneWillResignActive(_ scene: UIScene) { LegalConsentHandler.shared.legalConsent5(false) }
     func sceneDidEnterBackground(_ scene: UIScene) { LegalConsentHandler.shared.legalConsent5(false) }
-    func sceneDidBecomeActive(_ scene: UIScene) { LegalConsentHandler.shared.legalConsent5(true) }
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        LegalConsentHandler.shared.legalConsent5(true)
+        (UIApplication.shared.delegate as? CraftkinApp)?.requestTrackingIfReady()
+    }
 }

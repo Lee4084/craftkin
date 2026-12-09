@@ -6,7 +6,13 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		AB43C13027844AB7B0DB1C99 /* AdjustSdk in Frameworks */ = {isa = PBXBuildFile; productRef = 85BA85775AB945FBA913193A /* AdjustSdk */; };
+		70A7919B8A614548B16B5062 /* AdSupport.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B5CE86FF96E94BF3B98B94BF /* AdSupport.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
+		B5CE86FF96E94BF3B98B94BF /* AdSupport.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AdSupport.framework; path = System/Library/Frameworks/AdSupport.framework; sourceTree = SDKROOT; };
 		04EB2DD6308601F2002567D8 /* Craftkin.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Craftkin.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -23,6 +29,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AB43C13027844AB7B0DB1C99 /* AdjustSdk in Frameworks */,
+				70A7919B8A614548B16B5062 /* AdSupport.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -34,6 +42,7 @@
 			children = (
 				04EB2DD8308601F2002567D8 /* Craftkin */,
 				04EB2DD7308601F2002567D8 /* Products */,
+				B5CE86FF96E94BF3B98B94BF /* AdSupport.framework */,
 			);
 			sourceTree = "<group>";
 		};
@@ -65,6 +74,7 @@
 			);
 			name = Craftkin;
 			packageProductDependencies = (
+				85BA85775AB945FBA913193A /* AdjustSdk */,
 			);
 			productName = Craftkin;
 			productReference = 04EB2DD6308601F2002567D8 /* Craftkin.app */;
@@ -94,6 +104,9 @@
 			);
 			mainGroup = 04EB2DCD308601F2002567D8;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				0A976517B60F4293939B9891 /* XCRemoteSwiftPackageReference "ios_sdk" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 04EB2DD7308601F2002567D8 /* Products */;
 			projectDirPath = "";
@@ -350,6 +363,22 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		0A976517B60F4293939B9891 /* XCRemoteSwiftPackageReference "ios_sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/adjust/ios_sdk.git";
+			requirement = {kind = exactVersion; version = 5.8.1; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		85BA85775AB945FBA913193A /* AdjustSdk */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0A976517B60F4293939B9891 /* XCRemoteSwiftPackageReference "ios_sdk" */;
+			productName = AdjustSdk;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 04EB2DCE308601F2002567D8 /* Project object */;
 }

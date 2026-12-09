@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>AdjustAppToken</key>
+    <string>i1fr1lthymm8</string>
+    <key>NSUserTrackingUsageDescription</key>
+    <string>We use your device’s advertising identifier to measure which ads on other companies’ apps and websites lead to installs, sign-ups, logins, and purchases in EchoSkill.</string>
     <key>UIApplicationSceneManifest</key>
     <dict>
         <key>UIApplicationSupportsMultipleScenes</key>
