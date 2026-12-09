@@ -19,6 +19,7 @@ def build():
         target = OUTPUT / name
         if source.suffix == ".html":
             html = source.read_text(encoding="utf-8")
+            html = html.replace(' data-app-start="/start"', "")
             html = re.sub(r'((?:styles\.css|consent\.js)\?v=)[^"\s]+', r'\g<1>' + VERSION, html)
             target.write_text(html, encoding="utf-8")
         else:
@@ -27,7 +28,7 @@ def build():
     redirects += "\n/start /terms?consent=app 302\n/start.html /terms?consent=app 302\n"
     (OUTPUT / "_redirects").write_text(redirects, encoding="utf-8")
     headers = (SOURCE / "_headers").read_text(encoding="utf-8")
-    headers = headers.replace("connect-src 'self' https://test-app.dirtan.work", "connect-src 'none'")
+    headers = re.sub(r"\bconnect-src [^;\n]+", "connect-src 'none'", headers)
     headers = headers.replace("Cache-Control: public, max-age=300, must-revalidate", "Cache-Control: no-store")
     (OUTPUT / "_headers").write_text(headers, encoding="utf-8")
     unexpected = {path.name for path in OUTPUT.iterdir()} - {*FILES, "_headers", "_redirects"}
