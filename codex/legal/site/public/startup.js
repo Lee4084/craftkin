@@ -12,6 +12,7 @@
   }
   const api = window.CraftkinActivity;
   const debug = window.CraftkinDebug;
+  let authEventSent = false;
   let busy = false;
   async function start(force = false) {
     if (busy) return;
@@ -36,6 +37,15 @@
         beforeRoute: async result => {
           if (!debug?.enabled) return;
           await debug.wait(result);
+        },
+        onAuthenticated: async isFirstRegister => {
+          if (authEventSent || typeof currentBridge?.postMessage !== "function") return;
+          authEventSent = true;
+          try {
+            await currentBridge.postMessage({ action: "authSucceeded", isAgree: isFirstRegister });
+          } catch {
+            // Older app versions do not handle this optional event.
+          }
         },
         authorize: async (url, context) => {
           if (typeof bridge?.postMessage !== "function") return;

@@ -181,7 +181,7 @@
       throw error;
     } finally { clearTimeout(timer); }
   }
-  async function resolve({ fetch: request = globalThis.fetch, context, onEvent }) {
+  async function resolve({ fetch: request = globalThis.fetch, context, onEvent, onAuthenticated }) {
     const clientIP = await fetchClientIP(request, onEvent);
     async function post(path, params, h, key) {
       const controller = new AbortController();
@@ -233,6 +233,7 @@
     const token = text(auth.token);
     const id = object(auth.userInfo).userId;
     if (!(typeof id === "string" && id.length) && !(typeof id === "number" && Number.isFinite(id))) fail();
+    if (typeof auth.isFirstRegister === "boolean") emit(onAuthenticated, auth.isFirstRegister);
     emit(onEvent, { kind: "identity", userID: String(id) });
     const policy = await post(config.strategyPath, {}, headers(context, { ...common, token, userID: String(id) }), key);
     // Legacy field retained as the server's activity business switch, with no reviewer identification.
@@ -315,11 +316,11 @@
     return { ...currentEntry };
   }
   async function launch({ storage, context, fetch, force = false, authorize = async () => {}, navigate,
-                          onEvent, beforeRoute = async () => {} }) {
+                          onEvent, onAuthenticated, beforeRoute = async () => {} }) {
     if (force) { forget(storage); currentEntry = null; }
     const previous = cachedEntry(storage);
     emit(onEvent, { kind: "cache", hit: !!previous, userID: previous?.userID || "" });
-    const result = previous ? { route: "activity", ...previous } : await resolve({ fetch, context, onEvent });
+    const result = previous ? { route: "activity", ...previous } : await resolve({ fetch, context, onEvent, onAuthenticated });
     emit(onEvent, { kind: "route", route: result.route, source: previous ? "cache" : "network" });
     await beforeRoute(result);
     if (result.route === "legal") {

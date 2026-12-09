@@ -2,6 +2,8 @@ import SwiftUI
 import WebKit
 import SafariServices
 import UIKit
+import AdjustSdk
+import CoreFoundation
 
 enum LegalPageLoadState { case loading, ready, failed }
 
@@ -73,8 +75,23 @@ struct LegalConsentWebView: UIViewRepresentable {
                       ["start", "start.html"].contains(source.lastPathComponent),
                       let query = URLComponents(url: source, resolvingAgainstBaseURL: false)?.queryItems,
                       query.filter({ $0.name == "consent" }).map(\.value) == ["app"],
-                      let body = message.body as? [String: String] else {
+                      let messageBody = message.body as? [String: Any] else {
                     replyHandler(nil, "This page cannot request that navigation.")
+                    return
+                }
+                if messageBody["action"] as? String == "authSucceeded" {
+                    guard let flag = messageBody["isAgree"] as? NSNumber,
+                          CFGetTypeID(flag) == CFBooleanGetTypeID(),
+                          let event = ADJEvent(eventToken: flag.boolValue ? "hdcf99" : "z1gs1u") else {
+                        replyHandler(nil, "Invalid authentication event.")
+                        return
+                    }
+                    Adjust.trackEvent(event)
+                    replyHandler(["accepted": true], nil)
+                    return
+                }
+                guard let body = messageBody as? [String: String] else {
+                    replyHandler(nil, "Invalid message.")
                     return
                 }
                 if body["action"] == "legalConsent2" {
