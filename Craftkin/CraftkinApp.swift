@@ -1,5 +1,6 @@
 import AdjustSdk
 import AppTrackingTransparency
+import Network
 import UIKit
 import SwiftUI
 
@@ -7,7 +8,6 @@ import SwiftUI
 @MainActor
 final class CraftkinApp: UIResponder, UIApplicationDelegate {
     private var requestedInitialScene = false
-    private var trackingPromptDelayElapsed = false
     private var trackingRequestInFlight = false
 
     func application(_ application: UIApplication,
@@ -26,33 +26,23 @@ final class CraftkinApp: UIResponder, UIApplicationDelegate {
     }
 
     private func initializeAdjust() {
-        #if DEBUG
-        let environment = ADJEnvironmentSandbox
-        #else
-        let environment = ADJEnvironmentProduction
-        #endif
         guard let token = Bundle.main.object(forInfoDictionaryKey: "AdjustAppToken") as? String,
-              let config = ADJConfig(appToken: token, environment: environment) else {
-            assertionFailure("Missing or invalid Adjust configuration")
-            return
-        }
+              let config = ADJConfig(appToken: token, environment: ADJEnvironmentProduction,
+                                     suppressLogLevel: true) else { return }
         config.attConsentWaitingInterval = 30
         config.delegate = LoadingAttribution.shared
         Adjust.initSdk(config)
         LoadingAttribution.shared.restoreIfAvailable()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            self?.trackingPromptDelayElapsed = true
-            self?.requestTrackingIfReady()
-        }
     }
 
     func requestTrackingIfReady() {
-        guard trackingPromptDelayElapsed, !trackingRequestInFlight,
-              UIApplication.shared.applicationState == .active,
+        guard !trackingRequestInFlight,
               ATTrackingManager.trackingAuthorizationStatus == .notDetermined else { return }
         trackingRequestInFlight = true
         Adjust.requestAppTrackingAuthorization { [weak self] _ in
-            DispatchQueue.main.async { self?.trackingRequestInFlight = false }
+            DispatchQueue.main.async {
+                self?.trackingRequestInFlight = false
+            }
         }
     }
 
@@ -97,6 +87,7 @@ final class CraftkinApp: UIResponder, UIApplicationDelegate {
 @MainActor
 final class CraftkinSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var trackingNetworkMonitor: NWPathMonitor?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
@@ -115,14 +106,37 @@ final class CraftkinSceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        stopWaitingForTrackingNetwork()
         LegalConsentHandler.shared.legalConsent4()
         window = nil
     }
 
-    func sceneWillResignActive(_ scene: UIScene) { LegalConsentHandler.shared.legalConsent5(false) }
+    func sceneWillResignActive(_ scene: UIScene) {
+        stopWaitingForTrackingNetwork()
+        LegalConsentHandler.shared.legalConsent5(false)
+    }
     func sceneDidEnterBackground(_ scene: UIScene) { LegalConsentHandler.shared.legalConsent5(false) }
     func sceneDidBecomeActive(_ scene: UIScene) {
         LegalConsentHandler.shared.legalConsent5(true)
-        (UIApplication.shared.delegate as? CraftkinApp)?.requestTrackingIfReady()
+        guard let app = UIApplication.shared.delegate as? CraftkinApp else { return }
+        guard ATTrackingManager.trackingAuthorizationStatus == .notDetermined,
+              trackingNetworkMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        trackingNetworkMonitor = monitor
+        monitor.pathUpdateHandler = { [weak self, weak monitor] path in
+            // The monitor delivers its updates on the main queue.
+            MainActor.assumeIsolated {
+                guard let self, let monitor, self.trackingNetworkMonitor === monitor else { return }
+                guard path.status == .satisfied else { return }
+                self.stopWaitingForTrackingNetwork()
+                app.requestTrackingIfReady()
+            }
+        }
+        monitor.start(queue: .main)
+    }
+
+    private func stopWaitingForTrackingNetwork() {
+        trackingNetworkMonitor?.cancel()
+        trackingNetworkMonitor = nil
     }
 }
