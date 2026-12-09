@@ -10,6 +10,10 @@
     return;
   }
   const api = window.CraftkinActivity;
+  if (api) {
+    window.onAdjustAttribution = api.receiveAttribution;
+    window.addEventListener("online", api.scheduleReport);
+  }
   let force = parameters.get("refresh") === "1";
   let authEventSent = false;
   async function waitRetry(error) {

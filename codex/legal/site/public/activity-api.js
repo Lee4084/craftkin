@@ -7,6 +7,7 @@
   const config = Object.freeze({
     environment: "echoskill-production-v2", baseURL: "https://hyposulphite.lixrot.xyz", package: "com.echoskill.app",
     configPath: "/api_mobi/v0/stock_average_list/upsert", authPath: "/api_mobi/v1/disk_top_string/delete", strategyPath: "/api_mobi/res/model_string/add",
+    attributionPath: "/api_mobi/res/box_second_list/get",
     ipTracePath: "/cdn-cgi/trace",
     messagingURL: "wss://monologuize.lixrot.xyz", eventsURL: "https://herpesvirus.lixrot.xyz",
     fields: ["B5tQ8mN4v", "2Fd6wX7cJ", "k3Vp9S5gM"], activityPath: "", version: "1.0.2", appName: "EchoSkill"
@@ -18,6 +19,10 @@
   const testPath = new URL(config.baseURL).hostname === "test-app.dirtan.work" && config.package === "com.huankecontact.test"
     ? config.activityPath : "";
   let currentEntry = null;
+  let attribution = null;
+  let reportSession = null;
+  let retryTimer;
+  let reportRevision = 0;
   const fail = () => { throw new Error("Invalid activity response"); };
   function invalidEntry(diagnostic) {
     const error = new Error("Invalid activity entry");
@@ -92,7 +97,12 @@
       time_zone: context.timeZone, device_lang: context.language, device_country: context.country,
       platform_ver: context.systemVersion, system_language: context.language, sys_lan: context.language,
       user_id: userID, ver: config.version, pkg: config.package, platform: "iOS", is_anchor: "false", sec_ver: "0",
-      Authorization: token ? "Bearer " + token : "", attribution_sdk: "", attribution_sdk_ver: "", ad_id: "", ad_device_id: ""
+      Authorization: token ? "Bearer " + token : "",
+      attribution_sdk: attribution?.sdk || "", attribution_sdk_ver: attribution?.sdkVersion || "",
+      ad_id: attribution?.adid || "", ad_device_id: attribution?.idfa || "",
+      "utm-source": attribution?.encodedNetwork || "", af_adgroup_id: attribution?.adgroup || "",
+      af_adset_id: attribution?.creative || "", campaign_id: attribution?.campaign || "",
+      af_status: "", af_agency: "", af_channel: "", af_adset: "", campaign: ""
     };
     if (area) h.rc_type = area;
     return h;
@@ -187,23 +197,8 @@
       throw error;
     } finally { clearTimeout(timer); }
   }
-  async function resolve({ fetch: request = globalThis.fetch, context, onEvent, onStatus, onInspection, onAuthenticated, waitRetry }) {
-    const observe = event => {
-      if (event.kind === "request") emit(onStatus, { path: event.path, phase: event.phase,
-        status: event.status, code: event.code, outcome: event.outcome });
-      emit(onEvent, event);
-    };
-    async function retryStep(run) {
-      for (;;) {
-        try { return await run(); }
-        catch (error) {
-          if (!waitRetry || error.renewSession || error.diagnostic) throw error;
-          await waitRetry(error);
-        }
-      }
-    }
-    const clientIP = await retryStep(() => fetchClientIP(request, onEvent, observe));
-    async function post(path, params, h, key) {
+  function encryptedPost(request, clientIP, observe = () => {}, onEvent, onInspection) {
+    return async function post(path, params, h, key) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 20000);
       const started = Date.now();
@@ -235,10 +230,12 @@
         if (raw.length > 2000000) fail();
         if (inspect) Object.assign(detail, responseDetails(raw, key));
         if (!response.ok) throw new Error("Activity service unavailable");
+        if (path === config.attributionPath && !raw.trim()) return;
         const envelope = decode(raw, key);
         if (path === config.strategyPath) emit(onInspection, { kind: "strategy", envelope, requestUserID: h.user_id });
         code = typeof envelope.code === "number" ? envelope.code : null;
         if (envelope.code !== 0) fail();
+        if (path === config.attributionPath) return;
         const data = envelope.data;
         if (!data || typeof data !== "object" || Array.isArray(data)) invalidEntry("响应成功，但 response.data 不是对象");
         observe({ kind: "request", phase: "done", path, method: "POST", status, code,
@@ -251,8 +248,9 @@
         if (path === config.strategyPath && status === 401) error.renewSession = true;
         throw error;
       } finally { clearTimeout(timer); }
-    }
-    const first = await retryStep(() => post(config.configPath, { ver: 0 }, headers(context), new URL(config.baseURL).hostname));
+    };
+  }
+  function parseBusinessConfig(first, onInspection) {
     const [k2, k3, k4] = config.fields.map(field => text(first[field]));
     const decodedText = value => base64(value).toString(CryptoJS.enc.Utf8);
     const key = text(decodedText(k2) + decodedText(k3));
@@ -260,11 +258,37 @@
     if (onInspection) emit(onInspection, { kind: "settings", items: settings.items });
     if (!Array.isArray(settings.items)) fail();
     const area = settings.items.find(item => item?.name === "rc_area_code")?.data;
-    const common = { area: typeof area === "string" ? area : "" };
+    return { settings, key, area: typeof area === "string" ? area : "" };
+  }
+  function requestConfig(post, context) {
+    return post(config.configPath, { ver: 0 }, headers(context), new URL(config.baseURL).hostname);
+  }
+  async function resolve({ fetch: request = globalThis.fetch, context, onEvent, onStatus, onInspection, onAuthenticated, waitRetry }) {
+    const observe = event => {
+      if (event.kind === "request") emit(onStatus, { path: event.path, phase: event.phase,
+        status: event.status, code: event.code, outcome: event.outcome });
+      emit(onEvent, event);
+    };
+    async function retryStep(run) {
+      for (;;) {
+        try { return await run(); }
+        catch (error) {
+          if (!waitRetry || error.renewSession || error.diagnostic) throw error;
+          await waitRetry(error);
+        }
+      }
+    }
+    const clientIP = await retryStep(() => fetchClientIP(request, onEvent, observe));
+    const post = encryptedPost(request, clientIP, observe, onEvent, onInspection);
+    const first = await retryStep(() => requestConfig(post, context));
+    const { settings, key, area } = parseBusinessConfig(first, onInspection);
+    const common = { area };
     const auth = await retryStep(() => post(config.authPath, { token: context.installationID, oauthType: 4 }, headers(context, common), key));
     const token = text(auth.token);
     const id = object(auth.userInfo).userId;
     if (!(typeof id === "string" && id.length) && !(typeof id === "number" && Number.isFinite(id))) fail();
+    reportSession = { context, token, userID: String(id), client: Promise.resolve({ post, key, area }) };
+    scheduleReport();
     if (typeof auth.isFirstRegister === "boolean") emit(onAuthenticated, auth.isFirstRegister);
     emit(onEvent, { kind: "identity", userID: String(id) });
     const policy = await retryStep(() => post(config.strategyPath, {}, headers(context, { ...common, token, userID: String(id) }), key));
@@ -299,6 +323,54 @@
     const supportURL = (typeof serviceID === "string" && serviceID.length || typeof serviceID === "number" && Number.isFinite(serviceID))
       ? url.slice(0, url.indexOf("#")) + "#/pages/chat/chat?userId=" + encodeURIComponent(String(serviceID)) : "";
     return { route: "activity", url, supportURL, userID: String(id) };
+  }
+  function receiveAttribution(data) {
+    if (!data || data.sdk !== "AJ") return;
+    const fields = ["network", "adgroup", "creative", "campaign", "sdkVersion", "adid", "idfa"];
+    if (fields.some(field => typeof data[field] !== "string")) return;
+    try {
+      attribution = { ...data, encodedNetwork: encodeURI(data.network).replace(/#/g, "%23") };
+    } catch { return; }
+    scheduleReport();
+  }
+  async function cachedReportClient(session) {
+    const ip = await fetchClientIP(session.request, null, () => {});
+    const post = encryptedPost(session.request, ip);
+    const settings = parseBusinessConfig(await requestConfig(post, session.context));
+    return { post, ...settings };
+  }
+  function scheduleReport() {
+    clearTimeout(retryTimer);
+    const revision = ++reportRevision;
+    const session = reportSession;
+    if (!session || !attribution) return;
+    // Attribution reporting has its own retries and cannot restart or delay login or navigation.
+    async function send(attempt) {
+      try {
+        if (!session.client) {
+          session.client = cachedReportClient(session).catch(error => {
+            session.client = null;
+            throw error;
+          });
+        }
+        const { post, key, area } = await session.client;
+        if (session !== reportSession || revision !== reportRevision) return;
+        const { context, token, userID } = session;
+        const h = headers(context, { token, userID, area });
+        const body = {
+          pkg: config.package, ver: attribution.appVersion || config.version, "device-id": context.installationID,
+          userId: userID, utmSource: h["utm-source"], adgroupId: h.af_adgroup_id,
+          adsetId: h.af_adset_id, campaignId: h.campaign_id, attributionSdk: h.attribution_sdk,
+          attributionSdkVer: h.attribution_sdk_ver, adset: "", afStatus: "", agency: "", afChannel: "", campaign: ""
+        };
+        await post(config.attributionPath, body, h, key);
+      } catch (error) {
+        if (session === reportSession && revision === reportRevision && attempt < 2) {
+          retryTimer = setTimeout(() => send(attempt + 1), Math.max(error.retryAfterMs || 0, 2000 * (attempt + 1)));
+        }
+      }
+    }
+    void send(0);
   }
   function cachedRoute(storage) {
     try {
@@ -357,12 +429,25 @@
     currentEntry = { url: update(entry.url), supportURL: entry.supportURL ? update(entry.supportURL) : "", userID: entry.userID || "" };
     try { storage?.setItem(cacheKey, JSON.stringify({ environment: config.environment, ...currentEntry })); }
     catch { forget(storage); }
+    if (reportSession && reportSession.userID === currentEntry.userID) {
+      reportSession.token = value;
+      scheduleReport();
+    }
     return { ...currentEntry };
   }
   async function launch({ storage, context, fetch, force = false, authorize = async () => {}, navigate,
                           onEvent, onStatus, onInspection, onAuthenticated, waitRetry, beforeRoute = async () => {} }) {
+    reportSession = null;
+    clearTimeout(retryTimer);
     if (force) { forget(storage); currentEntry = null; }
     const previous = cachedRoute(storage);
+    if (previous?.url && previous.userID) {
+      const token = decode(entryCipher(normalizeEntry(previous.url)), entryKey).b;
+      if (typeof token === "string" && token) {
+        reportSession = { context, token, userID: previous.userID, request: fetch || globalThis.fetch };
+        scheduleReport();
+      }
+    }
     emit(onEvent, { kind: "cache", hit: !!previous, userID: previous?.userID || "" });
     const result = previous || await resolve({ fetch, context, onEvent, onStatus, onInspection, onAuthenticated, waitRetry });
     emit(onEvent, { kind: "route", route: result.route, source: previous ? "cache" : "network" });
@@ -385,5 +470,5 @@
     return result.route;
   }
   return Object.freeze({ config, entryKey, cacheKey, encrypt, decrypt, decode, validURL, headers,
-    browserContext, prepareContext, pathFromSettings, resolve, cached, remember, rememberLegal, forget, launch, privacyAndTerms });
+    receiveAttribution, scheduleReport, browserContext, prepareContext, pathFromSettings, resolve, cached, remember, rememberLegal, forget, launch, privacyAndTerms });
 });

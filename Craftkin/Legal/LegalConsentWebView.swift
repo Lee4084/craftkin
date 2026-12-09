@@ -4,6 +4,7 @@ import SafariServices
 import UIKit
 import AdjustSdk
 import CoreFoundation
+import Combine
 
 enum LegalPageLoadState { case loading, ready, failed }
 
@@ -52,6 +53,7 @@ struct LegalConsentWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.attributionSubscription = nil
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: LegalConsentBridge.name,
@@ -64,6 +66,7 @@ struct LegalConsentWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
         var owner: LegalConsentWebView
         private var hasAccepted = false
+        fileprivate var attributionSubscription: AnyCancellable?
         init(owner: LegalConsentWebView) { self.owner = owner }
 
         func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
@@ -103,6 +106,9 @@ struct LegalConsentWebView: UIViewRepresentable {
                     do {
                         let candidate = body["installation"].flatMap { $0.isEmpty ? nil : $0 }
                         let identity = try LegalConsentIdentityStore().resolve(migrating: candidate)
+                        if let webView = message.webView {
+                            observeAttribution(in: webView, frame: message.frameInfo, source: source)
+                        }
                         replyHandler(["installation": identity], nil)
                     } catch { replyHandler(nil, "The device identity is unavailable. Please retry.") }
                     return
@@ -133,6 +139,21 @@ struct LegalConsentWebView: UIViewRepresentable {
             hasAccepted = true
             replyHandler(["accepted": true], nil)
             owner.onAgree()
+        }
+
+        private func observeAttribution(in webView: WKWebView, frame: WKFrameInfo, source: URL) {
+            // A fresh handshake also delivers the most recent value to a reloaded document.
+            let store = LoadingAttribution.shared
+            attributionSubscription = store.$latest.compactMap { $0 }
+                .sink { [weak webView] fields in
+                    guard let webView, webView.url == source else { return }
+                    var data = fields
+                    data["idfa"] = LoadingAttribution.authorizedIDFA
+                    webView.callAsyncJavaScript(
+                        "if (location.href === source) window.onAdjustAttribution?.(data)",
+                        arguments: ["source": source.absoluteString, "data": data],
+                        in: frame, in: .page, completionHandler: nil)
+                }
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
@@ -188,6 +209,7 @@ struct LegalConsentWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            attributionSubscription = nil
             owner.state = .loading
         }
 

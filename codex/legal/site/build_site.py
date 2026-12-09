@@ -79,8 +79,8 @@ def startup_page():
   <link rel="canonical" href="{ORIGIN}/start">
   <link rel="stylesheet" href="/styles.css?v={ASSET_VERSION}">
   <script src="/vendor/crypto-js-4.2.0.js" defer></script>
-  <script src="/activity-api.js?v=release-3" defer></script>
-  <script src="/startup.js?v=release-3" defer></script>
+  <script src="/activity-api.js?v=release-4" defer></script>
+  <script src="/startup.js?v=release-4" defer></script>
 </head>
 <body class="startup-page">
   <main class="startup-screen" aria-label="Loading">

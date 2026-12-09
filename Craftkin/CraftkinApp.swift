@@ -37,7 +37,9 @@ final class CraftkinApp: UIResponder, UIApplicationDelegate {
             return
         }
         config.attConsentWaitingInterval = 30
+        config.delegate = LoadingAttribution.shared
         Adjust.initSdk(config)
+        LoadingAttribution.shared.restoreIfAvailable()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             self?.trackingPromptDelayElapsed = true
             self?.requestTrackingIfReady()
